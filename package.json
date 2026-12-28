@@ -1,6 +1,7 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "component": "device-volume-svc",
-  "version": "2.1",
-  "supported_board_revisions": ["3.60", "3.61"]
+  "version": "3.0",
+  "supported_os": ["trixie"],
+  "supported_board_revisions": ["3.61"]
 }

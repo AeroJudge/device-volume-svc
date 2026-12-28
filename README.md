@@ -1,8 +1,9 @@
 # AeroJudge Device Volume Service
 
-Volume/audio packages for AeroJudge judge devices. Device setup and updates
-consume this package from its latest release. Existing volume installations
-are preserved during app updates.
+Volume/audio packages for AeroJudge judge devices. Bullseye setup and updates use
+exactly v2.1. Trixie setup installs the newest stable release whose `package.json`
+names both `trixie` and the device's exact board revision. Existing volume
+installations are preserved during app updates.
 
 ## Versions and hardware
 
@@ -10,18 +11,27 @@ are preserved during app updates.
 |---|---|---|
 | [v1.0](https://github.com/AeroJudge/device-volume-svc/releases/tag/v1.0) | Legacy rotary volume knob; full PCB range unconfirmed | Preserved source; [historical README](https://github.com/AeroJudge/device-volume-svc/blob/v1.0/README.md) |
 | [v2.0](https://github.com/AeroJudge/device-volume-svc/releases/tag/v2.0) | PCB 3.60 and 3.61, with the matching board configuration | Previous release; [version instructions](https://github.com/AeroJudge/device-volume-svc/blob/v2.0/README.md) |
-| [v2.1](https://github.com/AeroJudge/device-volume-svc/releases/tag/v2.1) | PCB 3.60 and 3.61, with the matching board configuration | Current release, same runtime files as v2.0; the archive no longer includes this README. [Version instructions](https://github.com/AeroJudge/device-volume-svc/blob/v2.1/README.md) |
+| [v2.1](https://github.com/AeroJudge/device-volume-svc/releases/tag/v2.1) | PCB 3.60 and 3.61 on Bullseye, with the matching board configuration | Current Bullseye release, same runtime files as v2.0; the archive no longer includes this README. [Version instructions](https://github.com/AeroJudge/device-volume-svc/blob/v2.1/README.md) |
+| v3.0 | PCB 3.61 on Trixie, with the matching board configuration | In development, not published. The v2.1 volume program, tones and services with a new hardware helper that uses `pinctrl`. This package has not been tested on a device. |
 
-Use `vGENERATION.RELEASE`: v1 is the legacy rotary stack; v2 is the current
-stack. Increment the release number for each change: v2.0, v2.1, v2.2.
-`package.json` declares the version and exact supported PCB revisions. Keep the
+Use `vGENERATION.RELEASE`: v1 is the legacy rotary stack; v2 is the Bullseye
+stack; v3 is the Trixie stack for PCB 3.61. v4 is reserved for the
+recording-capable service on the future PCB. Increment the release number for
+each change: v3.0, v3.1, v3.2.
+`package.json` declares the version and the exact supported OS codenames and PCB
+revisions. Trixie setup selects a release by those two lists. Keep the
 table in sync; new board support requires matching wiring, boot configuration
 and dependencies. Legacy code and its updater remain in `v1.0` history.
 
 ## Releasing
 
+**Do not push a v3 tag until the Bullseye v2.1 pin is deployed and checked on a
+device.** The pin is in `device-scripts/judge_setup.sh` and
+`device-scripts/judge_update.sh`. Without it, v3 becomes the latest release and
+reaches Bullseye devices, where its helper cannot run.
+
 1. Work in a branch, update metadata and this table, and merge when ready.
-2. Push a new `v2.*` tag matching the version in `package.json`.
+2. Push a new `v3.*` tag matching the version in `package.json`.
 3. The [workflow](.github/workflows/release.yml) checks source syntax and tag
    agreement, then publishes `volume_service.zip`, `package.json` and `SHA256SUMS`.
 
@@ -33,10 +43,10 @@ No separate builder or changelog is needed; the app retains its own changelog.
 
 Setup/update scripts consume the published files. Publishing alone does not
 update installed devices. Use the board's matching boot configuration and
-dependencies:
+dependencies. Trixie setup installs any of these that are missing:
 
 ```sh
-sudo apt install alsa-utils python3-evdev evtest
+sudo apt install alsa-utils libasound2-plugins python3-evdev raspi-utils-core
 ```
 
 Installed paths:
@@ -44,7 +54,7 @@ Installed paths:
 - `/usr/local/sbin/aerojudge-audio-hardware` ? root-owned hardware helper.
 - `/etc/systemd/system/audio-hardware.service` and `/etc/systemd/system/volume.service`.
 - `/var/opt/volume_service/volume.py` and `tone-*.wav`.
-- `/boot/config.txt` ? board-specific GPIO/DAC configuration.
+- `/boot/firmware/config.txt` on Trixie, `/boot/config.txt` on Bullseye: board-specific GPIO/DAC configuration.
 
 Fresh setup enables the services for the required reboot. App updates do not
 replace an existing volume installation. The controls start at 80%, adjust within
@@ -62,5 +72,5 @@ This does not establish new PCB 3.60 or legacy coverage.
 systemctl status audio-hardware.service volume.service
 journalctl -u audio-hardware.service -u volume.service -n 80 --no-pager
 amixer -c sndrpihifiberry get Digital
-sudo evtest
+pinctrl get 8
 ```

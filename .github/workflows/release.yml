@@ -2,10 +2,10 @@
 name: Create Release
 
 # Push a new vGENERATION.RELEASE tag after merging the release changes.
-# For example, v2.1 must match version "2.1" in package.json.
+# For example, v3.0 must match version "3.0" in package.json.
 on:
   push:
-    tags: ['v2.*']
+    tags: ['v3.*']
 
 jobs:
   create-release:
@@ -21,9 +21,14 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          version=$(jq -er '.version | select(type == "string" and test("^2[.](0|[1-9][0-9]*)$"))' package.json)
+          version=$(jq -er '.version | select(type == "string" and test("^3[.](0|[1-9][0-9]*)$"))' package.json)
           test "$RELEASE_TAG" = "v$version"
-          sh -n audio_hardware.sh
+          # Setup installs a release only when both lists name the device's OS and board exactly.
+          jq -e '.schema_version == 2 and .component == "device-volume-svc"
+            and ([.supported_os, .supported_board_revisions]
+              | all(type == "array" and length > 0 and all(type == "string" and length > 0)))' \
+            package.json
+          bash -n audio_hardware.sh
           python3 -m py_compile volume.py
 
       - name: Create package

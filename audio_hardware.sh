@@ -1,132 +1,77 @@
-#!/bin/sh
+#!/bin/bash
+#
+# AeroJudge DAC and amplifier control for PCB 3.61 on Raspberry Pi OS Trixie.
+# Installed as /usr/local/sbin/aerojudge-audio-hardware, run by audio-hardware.service.
+#
+# GPIO8 enables the headphone amplifier. It stays low until the mixer has been
+# read back at the startup volume, so nobody hears an unchecked level.
 
 set -eu
+export LC_ALL=C
 
-GPIO=8
-ALSA_CARD="sndrpihifiberry"
-MIXER_CONTROL="Digital"
-STARTUP_VOLUME="80%"
-PROBE_COUNT=30
-PROBE_INTERVAL=3
-RETRY_INTERVAL=30
+if [[ $# != 1 || ( $1 != start && $1 != stop ) ]]; then
+    printf 'Usage: %s start|stop\n' "$0" >&2
+    exit 2
+fi
 
-keep_amplifier_enabled=0
-
-log() {
-    printf '%s\n' "audio-hardware: $*"
+drive() {
+    local state
+    /usr/bin/pinctrl set 8 op "$1" || return 1
+    state=$(/usr/bin/pinctrl get 8) || return 1
+    printf '%s\n' "$state"
+    # pinctrl can show -- instead of dl/dh. Verify output mode and the level after |.
+    local expected="^[[:space:]]*8:[[:space:]]+op[[:space:]]+[^|]*[|][[:space:]]+$2([[:space:]]|$)"
+    [[ $state =~ $expected ]]
 }
 
-gpio_state() {
-    /usr/bin/raspi-gpio get "$GPIO"
-}
-
-drive_amplifier_low() {
-    /usr/bin/raspi-gpio set "$GPIO" op dl
-    state=$(gpio_state)
-    case "$state" in
-        *"level=0"*"func=OUTPUT"*)
-            log "GPIO$GPIO amplifier enable is output-low"
-            ;;
-        *)
-            log "ERROR: failed to verify GPIO$GPIO output-low: $state" >&2
-            return 1
-            ;;
-    esac
-}
-
-drive_amplifier_high() {
-    /usr/bin/raspi-gpio set "$GPIO" op dh
-    state=$(gpio_state)
-    case "$state" in
-        *"level=1"*"func=OUTPUT"*)
-            log "GPIO$GPIO amplifier enable is output-high"
-            ;;
-        *)
-            log "ERROR: failed to verify GPIO$GPIO output-high: $state" >&2
-            return 1
-            ;;
-    esac
-}
-
-dac_is_ready() {
-    /usr/bin/amixer -c "$ALSA_CARD" get "$MIXER_CONTROL" >/dev/null 2>&1
-}
-
-initialize_mixer() {
-    /usr/bin/amixer -c "$ALSA_CARD" sset "$MIXER_CONTROL" "$STARTUP_VOLUME" unmute >/dev/null
-    state=$(/usr/bin/amixer -c "$ALSA_CARD" get "$MIXER_CONTROL")
-
-    case "$state" in
-        *"[$STARTUP_VOLUME]"*"[on]"*)
-            log "verified $ALSA_CARD/$MIXER_CONTROL at $STARTUP_VOLUME and unmuted"
-            ;;
-        *)
-            log "ERROR: failed to verify $ALSA_CARD/$MIXER_CONTROL at $STARTUP_VOLUME and unmuted" >&2
-            printf '%s\n' "$state" >&2
-            return 1
-            ;;
-    esac
-}
-
-cleanup() {
-    if [ "$keep_amplifier_enabled" -ne 1 ]; then
-        drive_amplifier_low >/dev/null 2>&1 || true
+disable() {
+    if ! drive dl lo; then
+        printf 'ERROR: GPIO8 output low unverified. Keep the device out of use and inspect the board.\n' >&2
+        return 1
     fi
 }
 
-handle_signal() {
-    keep_amplifier_enabled=0
-    cleanup
-    trap - EXIT HUP INT TERM
+if [[ $1 == stop ]]; then
+    disable
+    exit 0
+fi
+
+failed_start() {
+    trap - EXIT
+    trap '' HUP INT TERM
+    printf 'ERROR: audio startup failed or was interrupted. Driving GPIO8 low.\n' >&2
+    disable || exit 1
     exit 1
 }
+trap failed_start EXIT
+trap 'exit 1' HUP INT TERM
+disable
 
-start_hardware() {
-    trap cleanup EXIT
-    trap handle_signal HUP INT TERM
-    drive_amplifier_low
-
-    attempt=1
-    while :; do
-        log "DAC initialization attempt $attempt started"
-
-        probe=1
-        while [ "$probe" -le "$PROBE_COUNT" ]; do
-            if dac_is_ready; then
-                log "DAC mixer became available on probe $probe/$PROBE_COUNT"
-                initialize_mixer
-                drive_amplifier_high
-                log "audio hardware initialized"
-                keep_amplifier_enabled=1
-                return 0
-            fi
-
-            if [ "$probe" -lt "$PROBE_COUNT" ]; then
-                sleep "$PROBE_INTERVAL"
-            fi
-            probe=$((probe + 1))
-        done
-
-        log "ERROR: DAC unavailable after $PROBE_COUNT probes; retrying in ${RETRY_INTERVAL}s" >&2
-        sleep "$RETRY_INTERVAL"
-        attempt=$((attempt + 1))
+# Retry without end so a late DAC recovers without contest staff restarting the device.
+while true; do
+    for ((attempt=1; attempt<=30; attempt++)); do
+        if /usr/bin/amixer -c sndrpihifiberry get Digital >/dev/null; then
+            break 2
+        fi
+        printf 'Digital unavailable on probe %d/30\n' "$attempt" >&2
+        if (( attempt < 30 )); then /usr/bin/sleep 3; fi
     done
-}
+    printf 'DAC unavailable after 30 probes. Next batch in 30 seconds.\n' >&2
+    /usr/bin/sleep 30
+done
 
-stop_hardware() {
-    drive_amplifier_low
-    log "audio hardware disabled"
-}
+/usr/bin/amixer -c sndrpihifiberry sset Digital 80% unmute
+mixer=$(/usr/bin/amixer -c sndrpihifiberry get Digital)
+printf '%s\n' "$mixer"
+for channel in Left Right; do
+    if ! /usr/bin/grep -Eq "^[[:space:]]*Front $channel: Playback [0-9]+ \[80%\].*\[on\]" <<< "$mixer"; then
+        printf 'ERROR: Digital %s unverified at 80%% unmuted\n' "$channel" >&2
+        exit 1
+    fi
+done
 
-case "${1:-}" in
-    start)
-        start_hardware
-        ;;
-    stop)
-        stop_hardware
-        ;;
-    *)
-        printf 'Usage: %s {start|stop}\n' "$0" >&2
-        exit 2
-        ;;
-esac
+if ! drive dh hi; then
+    printf 'ERROR: GPIO8 output high unverified\n' >&2
+    exit 1
+fi
+trap - EXIT HUP INT TERM
