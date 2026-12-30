@@ -2,8 +2,9 @@
 
 Volume/audio packages for AeroJudge judge devices. Bullseye setup and updates use
 exactly v2.1. Trixie setup installs the newest stable release whose `package.json`
-names both `trixie` and the device's exact board revision. Existing volume
-installations are preserved during app updates.
+names both `trixie` and the device's exact board revision, and Trixie updates
+install a newer matching release. On Bullseye, app updates preserve an existing
+volume installation.
 
 ## Versions and hardware
 
@@ -25,10 +26,11 @@ and dependencies. Legacy code and its updater remain in `v1.0` history.
 
 ## Releasing
 
-**Do not push a v3 tag until the Bullseye v2.1 pin is deployed and checked on a
-device.** The pin is in `device-scripts/judge_setup.sh` and
-`device-scripts/judge_update.sh`. Without it, v3 becomes the latest release and
-reaches Bullseye devices, where its helper cannot run.
+**Do not push a v3 tag until both Bullseye pins, volume v2.1 and figures v2027.0,
+are on `main` and checked on a device.** The pins are in
+`device-scripts/judge_setup.sh` and `device-scripts/judge_update.sh`. Without the
+volume pin, v3 becomes the latest release and reaches Bullseye devices, where its
+helper cannot run.
 
 1. Work in a branch, update metadata and this table, and merge when ready.
 2. Push a new `v3.*` tag matching the version in `package.json`.
@@ -56,9 +58,11 @@ Installed paths:
 - `/var/opt/volume_service/volume.py` and `tone-*.wav`.
 - `/boot/firmware/config.txt` on Trixie, `/boot/config.txt` on Bullseye: board-specific GPIO/DAC configuration.
 
-Fresh setup enables the services for the required reboot. App updates do not
-replace an existing volume installation. The controls start at 80%, adjust within
-65-100%, and provide directional tone feedback with hold/repeat support.
+Fresh setup enables the services for the required reboot. On Bullseye, app updates
+do not replace an existing volume installation. On Trixie, an update installs a
+newer matching release and goes back to the old one if the services do not start.
+The controls start at 80%, adjust within 65-100%, and provide directional tone
+feedback with hold/repeat support.
 
 Verify checksums when downloading; they do not establish hardware compatibility.
 Keep previous packages and matching boot configurations for recovery. Rolling

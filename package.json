@@ -1,7 +1,11 @@
 {
-  "schema_version": 2,
-  "component": "device-volume-svc",
-  "version": "3.0",
-  "supported_os": ["trixie"],
-  "supported_board_revisions": ["3.61"]
+  "header": {
+    "packageContractVersion": "1.0",
+    "component": "device-volume-svc",
+    "version": "3.0"
+  },
+  "compatibility": {
+    "supportedOs": ["trixie"],
+    "supportedBoardRevisions": ["3.61"]
+  }
 }
